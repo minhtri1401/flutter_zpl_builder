@@ -1,9 +1,18 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
+/// An AST visitor that crawls a parsed Dart file to find all
+/// `ZplGenerator` constructor or factory invocations.
+///
+/// After visiting, the [generatorNodes] list contains each matched
+/// expression node, which can be passed to [ZplNodeParser] for
+/// ZPL generation.
 class ZplGeneratorVisitor extends RecursiveAstVisitor<void> {
-  // Nodes can be MethodInvocation or InstanceCreationExpression 
-  // depending on whether 'const' or 'new' was used in the Dart code.
+  /// The collected `ZplGenerator` AST nodes found during traversal.
+  ///
+  /// Each entry is either a [MethodInvocation] or an
+  /// [InstanceCreationExpression], depending on how the constructor
+  /// was invoked in the source.
   final List<Expression> generatorNodes = [];
 
   void _checkAndAdd(String typeName, Expression node) {

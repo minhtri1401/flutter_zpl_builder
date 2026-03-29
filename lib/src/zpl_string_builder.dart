@@ -2,18 +2,33 @@
 /// flutter_zpl_generator without importing the Flutter-dependent library.
 ///
 /// This avoids the dart:ui dependency so the CLI can run via `dart run`.
+library;
 
 // ---------------------------------------------------------------------------
 // Configuration
 // ---------------------------------------------------------------------------
 
+/// Label-level configuration settings for a ZPL print job.
+///
+/// Maps to ZPL commands like `~SD` (darkness), `^LL` (label length),
+/// `^PW` (print width), `^PR` (print speed), and `^JM` (print density).
 class ZplConfig {
+  /// Darkness level (0-30). Maps to `~SD` command.
   final int? darkness;
-  final int? labelLength;
-  final int? printWidth;
-  final int? printSpeed;
-  final String? printDensityValue; // The raw ^JM value ('A', 'B', etc.)
 
+  /// Label length in dots. Maps to `^LL` command.
+  final int? labelLength;
+
+  /// Print width in dots. Maps to `^PW` command.
+  final int? printWidth;
+
+  /// Print speed (1-14). Maps to `^PR` command.
+  final int? printSpeed;
+
+  /// The raw `^JM` value string ('A', 'B', etc.).
+  final String? printDensityValue;
+
+  /// Creates a ZPL configuration with optional label parameters.
   const ZplConfig({
     this.darkness,
     this.labelLength,
@@ -22,6 +37,7 @@ class ZplConfig {
     this.printDensityValue,
   });
 
+  /// Serializes this configuration into ZPL command strings.
   String toZpl() {
     final sb = StringBuffer();
     if (darkness != null) {
@@ -39,6 +55,10 @@ class ZplConfig {
 // Orientation / alignment / barcode type helpers
 // ---------------------------------------------------------------------------
 
+/// Converts an orientation enum name to its single-character ZPL code.
+///
+/// Returns 'N' (normal), 'R' (rotated 90), 'I' (inverted 180),
+/// or 'B' (bottom-up 270).
 String orientationCode(String enumName) {
   switch (enumName) {
     case 'normal':
@@ -54,6 +74,9 @@ String orientationCode(String enumName) {
   }
 }
 
+/// Converts an alignment enum name to its single-character ZPL code.
+///
+/// Returns 'L' (left), 'C' (center), or 'R' (right).
 String alignmentCode(String enumName) {
   switch (enumName) {
     case 'center':
@@ -65,7 +88,7 @@ String alignmentCode(String enumName) {
   }
 }
 
-/// Maps ZplPrintDensity enum name to the ^JM value string.
+/// Maps a [ZplPrintDensity] enum name to its `^JM` value string.
 String printDensityValue(String enumName) {
   switch (enumName) {
     case 'normal':
@@ -86,22 +109,63 @@ String printDensityValue(String enumName) {
 // Command models (pure data, no Flutter)
 // ---------------------------------------------------------------------------
 
+/// Base class for all ZPL commands.
+///
+/// Each subclass represents a single ZPL element (text, barcode, box, etc.)
+/// and can serialize itself into a ZPL string via [toZpl].
 abstract class ZplCmd {
+  /// Serializes this command into a ZPL string fragment.
   String toZpl(ZplConfig config);
+
+  /// Returns the estimated width in dots that this command occupies.
   int calculateWidth(ZplConfig config) => 0;
 }
 
+/// A text field command that produces `^FO`, `^A0`, `^FB`, and `^FD` blocks.
+///
+/// Supports alignment, orientation, reverse print, and multi-line wrapping.
 class ZplTextCmd extends ZplCmd {
-  final int x, y;
+  /// Horizontal position in dots.
+  final int x;
+
+  /// Vertical position in dots.
+  final int y;
+
+  /// The text content to print.
   final String text;
-  final int? fontHeight, fontWidth;
-  final String orientation; // enum name: 'normal', 'rotated90', ...
-  final String? alignment; // enum name: 'left', 'center', 'right', null
-  final int paddingLeft, paddingRight;
-  final int maxLines, lineSpacing;
+
+  /// Font height in dots. Used in the `^A0` command.
+  final int? fontHeight;
+
+  /// Font width in dots. Used in the `^A0` command.
+  final int? fontWidth;
+
+  /// Orientation enum name: 'normal', 'rotated90', 'inverted180',
+  /// or 'readFromBottomUp270'.
+  final String orientation;
+
+  /// Alignment enum name: 'left', 'center', or 'right'.
+  final String? alignment;
+
+  /// Left padding in dots, applied before text positioning.
+  final int paddingLeft;
+
+  /// Right padding in dots, reduces available text width.
+  final int paddingRight;
+
+  /// Maximum number of lines for text block wrapping.
+  final int maxLines;
+
+  /// Spacing between lines in dots for multi-line text.
+  final int lineSpacing;
+
+  /// Whether to enable reverse (white-on-black) printing via `^FR`.
   final bool reversePrint;
+
+  /// Optional override for the available width calculation.
   final int? maxWidth;
 
+  /// Creates a ZPL text command.
   ZplTextCmd({
     this.x = 0,
     this.y = 0,
@@ -169,6 +233,7 @@ class ZplTextCmd extends ZplCmd {
     sb.writeln('^A0$oc,${fontHeight ?? ''},${fontWidth ?? ''}');
   }
 
+  /// Returns the estimated height in dots for this text block.
   int calculateHeight() {
     final h = fontHeight ?? 12;
     return (h * maxLines) + (lineSpacing * (maxLines - 1));
@@ -183,13 +248,29 @@ class ZplTextCmd extends ZplCmd {
   }
 }
 
+/// A barcode command supporting Code128, Code39, QR, DataMatrix, EAN-13,
+/// and UPC-A formats.
 class ZplBarcodeCmd extends ZplCmd {
-  final int x, y;
+  /// Horizontal position in dots.
+  final int x;
+
+  /// Vertical position in dots.
+  final int y;
+
+  /// The barcode data payload.
   final String data;
-  final String type; // enum name: 'code128', 'code39', etc.
+
+  /// Barcode type enum name: 'code128', 'code39', 'qrCode',
+  /// 'dataMatrix', 'ean13', or 'upcA'.
+  final String type;
+
+  /// Barcode height in dots.
   final int height;
+
+  /// Orientation enum name for the barcode.
   final String orientation;
 
+  /// Creates a ZPL barcode command.
   ZplBarcodeCmd({
     this.x = 0,
     this.y = 0,
@@ -235,11 +316,36 @@ class ZplBarcodeCmd extends ZplCmd {
   }
 }
 
+/// A graphic box command producing `^GB` output.
+///
+/// Draws a rectangular border with configurable thickness, corner rounding,
+/// and optional reverse print.
 class ZplBoxCmd extends ZplCmd {
-  final int x, y, width, height, borderThickness, cornerRounding;
+  /// Horizontal position in dots.
+  final int x;
+
+  /// Vertical position in dots.
+  final int y;
+
+  /// Box width in dots.
+  final int width;
+
+  /// Box height in dots.
+  final int height;
+
+  /// Border thickness in dots.
+  final int borderThickness;
+
+  /// Corner rounding degree (0-8).
+  final int cornerRounding;
+
+  /// Line color: 'B' for black or 'W' for white.
   final String lineColor;
+
+  /// Whether to enable reverse (white-on-black) printing via `^FR`.
   final bool reversePrint;
 
+  /// Creates a ZPL box command.
   ZplBoxCmd({
     this.x = 0,
     this.y = 0,
@@ -264,12 +370,37 @@ class ZplBoxCmd extends ZplCmd {
   int calculateWidth(ZplConfig config) => width;
 }
 
+/// A horizontal separator command that renders as either a box line
+/// or a repeated character string.
 class ZplSeparatorCmd extends ZplCmd {
-  final int x, y, thickness, paddingLeft, paddingRight;
-  final String type; // enum name: 'box', 'character'
-  final String character;
-  final int fontHeight, fontWidth;
+  /// Horizontal position in dots.
+  final int x;
 
+  /// Vertical position in dots.
+  final int y;
+
+  /// Line thickness in dots (for box type separators).
+  final int thickness;
+
+  /// Left padding in dots.
+  final int paddingLeft;
+
+  /// Right padding in dots.
+  final int paddingRight;
+
+  /// Separator rendering type: 'box' or 'character'.
+  final String type;
+
+  /// The character to repeat (only used when [type] is 'character').
+  final String character;
+
+  /// Font height for character-type separators.
+  final int fontHeight;
+
+  /// Font width for character-type separators.
+  final int fontWidth;
+
+  /// Creates a ZPL separator command.
   ZplSeparatorCmd({
     this.x = 0,
     this.y = 0,
@@ -310,10 +441,24 @@ class ZplSeparatorCmd extends ZplCmd {
   }
 }
 
+/// A graphic circle command producing `^GC` output.
 class ZplGraphicCircleCmd extends ZplCmd {
-  final int x, y, diameter, borderThickness;
+  /// Horizontal position in dots.
+  final int x;
+
+  /// Vertical position in dots.
+  final int y;
+
+  /// Circle diameter in dots.
+  final int diameter;
+
+  /// Border thickness in dots.
+  final int borderThickness;
+
+  /// Line color: 'B' for black or 'W' for white.
   final String lineColor;
 
+  /// Creates a ZPL graphic circle command.
   ZplGraphicCircleCmd({
     this.x = 0,
     this.y = 0,
@@ -328,10 +473,27 @@ class ZplGraphicCircleCmd extends ZplCmd {
   }
 }
 
+/// A graphic ellipse command producing `^GE` output.
 class ZplGraphicEllipseCmd extends ZplCmd {
-  final int x, y, width, height, borderThickness;
+  /// Horizontal position in dots.
+  final int x;
+
+  /// Vertical position in dots.
+  final int y;
+
+  /// Ellipse width in dots.
+  final int width;
+
+  /// Ellipse height in dots.
+  final int height;
+
+  /// Border thickness in dots.
+  final int borderThickness;
+
+  /// Line color: 'B' for black or 'W' for white.
   final String lineColor;
 
+  /// Creates a ZPL graphic ellipse command.
   ZplGraphicEllipseCmd({
     this.x = 0,
     this.y = 0,
@@ -347,10 +509,30 @@ class ZplGraphicEllipseCmd extends ZplCmd {
   }
 }
 
+/// A graphic diagonal line command producing `^GD` output.
 class ZplGraphicDiagonalLineCmd extends ZplCmd {
-  final int x, y, width, height, borderThickness;
-  final String lineColor, orientation;
+  /// Horizontal position in dots.
+  final int x;
 
+  /// Vertical position in dots.
+  final int y;
+
+  /// Box width in dots that contains the line.
+  final int width;
+
+  /// Box height in dots that contains the line.
+  final int height;
+
+  /// Line thickness in dots.
+  final int borderThickness;
+
+  /// Line color: 'B' for black or 'W' for white.
+  final String lineColor;
+
+  /// Line orientation: 'R' (right-leaning) or 'L' (left-leaning).
+  final String orientation;
+
+  /// Creates a ZPL graphic diagonal line command.
   ZplGraphicDiagonalLineCmd({
     this.x = 0,
     this.y = 0,
@@ -367,19 +549,36 @@ class ZplGraphicDiagonalLineCmd extends ZplCmd {
   }
 }
 
+/// A raw ZPL command that passes an arbitrary string directly to output.
 class ZplRawCmd extends ZplCmd {
+  /// The raw ZPL command string.
   final String command;
 
+  /// Creates a raw ZPL passthrough command.
   ZplRawCmd({required this.command});
 
   @override
   String toZpl(ZplConfig config) => '$command\n';
 }
 
+/// A vertical column layout container that stacks children top-to-bottom.
+///
+/// Each child is repositioned at an incrementing Y offset based on the
+/// estimated height of the previous child plus the [spacing] value.
 class ZplColumnCmd extends ZplCmd {
-  final int x, y, spacing;
+  /// Horizontal position in dots for the column origin.
+  final int x;
+
+  /// Vertical position in dots for the column origin.
+  final int y;
+
+  /// Vertical spacing in dots between children.
+  final int spacing;
+
+  /// The list of child ZPL commands to stack vertically.
   final List<ZplCmd> children;
 
+  /// Creates a ZPL column layout command.
   ZplColumnCmd({
     this.x = 0,
     this.y = 0,
@@ -444,18 +643,40 @@ class ZplColumnCmd extends ZplCmd {
   }
 }
 
+/// Column data for a single cell within a [ZplGridRowCmd].
+///
+/// Uses a 12-unit grid system where [width] specifies how many grid units
+/// this column spans.
 class ZplGridColData {
+  /// Number of grid units (out of 12) this column spans.
   final int width;
+
+  /// Number of grid units to offset before this column.
   final int offset;
+
+  /// The child ZPL command to render within this column.
   final ZplCmd child;
 
+  /// Creates a grid column data object.
   ZplGridColData({required this.width, this.offset = 0, required this.child});
 }
 
+/// A horizontal grid row layout using a 12-unit column system.
+///
+/// Divides the label width into 12 equal units and positions each child
+/// column according to its [ZplGridColData.width] and
+/// [ZplGridColData.offset].
 class ZplGridRowCmd extends ZplCmd {
-  final int x, y;
+  /// Horizontal position in dots for the row origin.
+  final int x;
+
+  /// Vertical position in dots for the row origin.
+  final int y;
+
+  /// The list of grid columns in this row.
   final List<ZplGridColData> children;
 
+  /// Creates a ZPL grid row command.
   ZplGridRowCmd({this.x = 0, this.y = 0, required this.children});
 
   @override
@@ -520,7 +741,11 @@ class ZplGridRowCmd extends ZplCmd {
 // Top-level generator
 // ---------------------------------------------------------------------------
 
-/// Builds a complete ZPL label string from config + commands.
+/// Builds a complete ZPL label string from [config] and [commands].
+///
+/// Wraps the output with `^XA` (start) and `^XZ` (end) format markers,
+/// with configuration commands emitted first, followed by each command
+/// in order.
 String buildZpl(ZplConfig config, List<ZplCmd> commands) {
   final sb = StringBuffer();
   sb.writeln('^XA');

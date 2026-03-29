@@ -1,7 +1,16 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'zpl_string_builder.dart';
 
+/// Parses `ZplGenerator` AST nodes into pure-Dart ZPL command models
+/// and produces the final ZPL output string.
+///
+/// Works by recursively extracting named arguments from [InstanceCreationExpression]
+/// and [MethodInvocation] nodes, mapping them to [ZplCmd] subclasses.
 class ZplNodeParser {
+  /// Parses a top-level `ZplGenerator` [node] into a complete ZPL string.
+  ///
+  /// Extracts the `config` and `commands` named arguments, then delegates
+  /// to [buildZpl] for final assembly.
   String parseGenerator(Expression node) {
     final argList = _getArgumentList(node);
 
@@ -230,7 +239,7 @@ class ZplNodeParser {
     if (element is MethodInvocation || element is InstanceCreationExpression) {
       final className = element is MethodInvocation
           ? element.methodName.name
-          : (element as InstanceCreationExpression).constructorName.type.name2.lexeme;
+          : (element as InstanceCreationExpression).constructorName.type.name.lexeme;
       final args = _getArgumentList(element);
 
       switch (className) {
@@ -268,7 +277,7 @@ class ZplNodeParser {
       final results = <ZplGridColData>[];
       for (final element in expr.elements) {
         if (element is InstanceCreationExpression) {
-          final className = element.constructorName.type.name2.lexeme;
+          final className = element.constructorName.type.name.lexeme;
           if (className == 'ZplGridCol') {
             results.add(_parseZplGridCol(element.argumentList));
           }
